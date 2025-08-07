@@ -77,13 +77,10 @@ impl State {
     }
 
     #[must_use]
-    fn set(mut self, p: (u8, u8), n: u8) -> Option<Self> {
+    fn set(self, p: (u8, u8), n: u8) -> Option<Self> {
         let mut opts = *self.get_opts(p);
         opts.clear(n);
-        for n in opts.iter_bits() {
-            self = self.disallow(p, n)?;
-        }
-        Some(self)
+        opts.iter_bits().try_fold(self, |s, n| s.disallow(p, n))
     }
 
     fn children(&self) -> impl Iterator<Item = ((u8, u8), u8, Option<State>)> + '_ {
