@@ -1,6 +1,6 @@
-use crate::bits::{Bits, BitsCharacter};
-use crate::grid;
-use crate::value_group_options::{ValueGroupOptions, ValueGroupOptionsDisallow};
+use crate::group_set::GroupSet;
+use crate::points;
+use crate::{bits::Bits, deduction::Deduction};
 use std::{fmt::Display, str::FromStr};
 
 use itertools::Itertools;
@@ -8,7 +8,7 @@ use itertools::Itertools;
 #[derive(Clone, Copy)]
 pub struct State {
     opts: [[Bits; 9]; 9],
-    value_group_opts: [ValueGroupOptions; 3],
+    group_option_sets: [[GroupSet; 3]; 9],
     total_opts: u32,
 }
 
@@ -37,40 +37,39 @@ impl State {
     }
 
     pub fn is_solved(&self) -> bool {
-        use BitsCharacter::*;
-        grid::full()
-            .flat_map(|p1| grid::neighbours(p1).map(move |p2| (p1, p2)))
+        points::full()
+            .flat_map(|p1| points::neighbours(p1).map(move |p2| (p1, p2)))
             .all(|(p1, p2)| self.get_opts(p1) != self.get_opts(p2))
-            && grid::full().all(|p1| matches!(self.get_opts(p1).characterise(), Single(_)))
+            && points::full().all(|p1| self.get_opts(p1).deduce().is_certain())
     }
 }
 
 impl State {
     #[must_use]
     fn disallow(mut self, p: (u8, u8), n: u8) -> Option<Self> {
-        use {BitsCharacter::*, ValueGroupOptionsDisallow::*};
+        use Deduction::*;
         let mut stack = vec![(p, n)];
         while let Some((p, n)) = stack.pop() {
             if !self.get_opts(p).has(n) {
                 continue; // (p, n) is already disallowed.
             }
-            self.get_opts_mut(p).discard(n);
+            self.get_opts_mut(p).clear(n);
             self.total_opts -= 1;
             // Do we know anything about p now?
-            match self.get_opts(p).characterise() {
-                Empty => return None, // No options remain for p.
-                Multiple => (),
-                Single(n) => {
+            match self.get_opts(p).deduce() {
+                Inconsistent => return None, // No options remain for p.
+                Uncertain => (),
+                Certain(n) => {
                     // p must be n.
-                    stack.extend(grid::neighbours(p).map(|p| (p, n)));
+                    stack.extend(points::neighbours(p).map(|p| (p, n)));
                 }
             }
             // What does disallowing (p, n) tell us about its neighbours?
-            for group_opts in &mut self.value_group_opts {
-                match group_opts.disallow(p, n) {
+            for group in &mut self.group_option_sets[n as usize - 1] {
+                match group.remove(p) {
                     Inconsistent => return None,
-                    Unknown => (),
-                    Known(p) => stack.extend(grid::neighbours(p).map(|p| (p, n))),
+                    Uncertain => (),
+                    Certain(p) => stack.extend(points::neighbours(p).map(|p| (p, n))),
                 }
             }
         }
@@ -80,7 +79,7 @@ impl State {
     #[must_use]
     fn set(mut self, p: (u8, u8), n: u8) -> Option<Self> {
         let mut opts = *self.get_opts(p);
-        opts.discard(n);
+        opts.clear(n);
         for n in opts.iter_bits() {
             self = self.disallow(p, n)?;
         }
@@ -88,9 +87,8 @@ impl State {
     }
 
     fn children(&self) -> impl Iterator<Item = ((u8, u8), u8, Option<State>)> + '_ {
-        use BitsCharacter::*;
-        grid::full()
-            .filter(|&p| self.get_opts(p).characterise() == Multiple)
+        points::full()
+            .filter(|&p| self.get_opts(p).deduce() == Deduction::Uncertain)
             .flat_map(|p| self.get_opts(p).iter_bits().map(move |n| (p, n)))
             .map(|(p, n)| (p, n, self.set(p, n)))
     }
@@ -110,11 +108,11 @@ impl Default for State {
     fn default() -> Self {
         Self {
             opts: [[(1..=9).collect(); 9]; 9],
-            value_group_opts: [
-                ValueGroupOptions::new_row_options(),
-                ValueGroupOptions::new_col_options(),
-                ValueGroupOptions::new_box_options(),
-            ],
+            group_option_sets: [[
+                GroupSet::new_rows(),
+                GroupSet::new_cols(),
+                GroupSet::new_boxes(),
+            ]; 9],
             total_opts: 9u32.pow(3),
         }
     }
@@ -130,8 +128,8 @@ impl Display for State {
                 if x > 0 && x % 3 == 0 {
                     write!(f, "|")?;
                 }
-                match self.get_opts((y, x)).characterise() {
-                    BitsCharacter::Single(n) => write!(f, "{n}")?,
+                match self.get_opts((y, x)).deduce() {
+                    Deduction::Certain(n) => write!(f, "{n}")?,
                     _ => write!(f, ".")?,
                 }
             }

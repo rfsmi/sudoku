@@ -1,5 +1,7 @@
 use std::iter::from_fn;
 
+use crate::deduction::Deduction;
+
 #[derive(Clone, Copy, PartialEq)]
 pub struct Bits(u16);
 
@@ -13,33 +15,25 @@ impl Bits {
     pub fn iter_bits(mut self) -> impl Iterator<Item = u8> {
         from_fn(move || {
             self.0.checked_ilog2().map(|n| {
-                self.discard(n as u8);
+                self.clear(n as u8);
                 n as u8
             })
         })
     }
 
     #[inline]
-    pub fn discard(&mut self, n: u8) {
+    pub fn clear(&mut self, n: u8) {
         self.0 &= !(1 << n);
     }
 }
 
-#[derive(PartialEq, Debug)]
-pub enum BitsCharacter {
-    Empty,
-    Single(u8),
-    Multiple,
-}
-
 impl Bits {
     #[inline]
-    pub fn characterise(&self) -> BitsCharacter {
-        use BitsCharacter::*;
+    pub fn deduce(&self) -> Deduction<u8> {
         match self.0.count_ones() {
-            0 => Empty,
-            1 => Single(self.0.ilog2() as u8),
-            _ => Multiple,
+            0 => Deduction::Inconsistent,
+            1 => Deduction::Certain(self.0.ilog2() as u8),
+            _ => Deduction::Uncertain,
         }
     }
 }
@@ -60,7 +54,7 @@ mod tests {
     use itertools::equal;
 
     #[test]
-    fn test_options_iter() {
+    fn test_bits_iter() {
         assert!(equal(
             (1..=9).collect::<Bits>().iter_bits(),
             [9, 8, 7, 6, 5, 4, 3, 2, 1]
@@ -68,14 +62,14 @@ mod tests {
     }
 
     #[test]
-    fn test_options_count_discard() {
+    fn test_bits_deduce() {
         let mut opt = (1..=9).collect::<Bits>();
         for n in opt.iter_bits() {
-            assert_eq!(opt.characterise(), BitsCharacter::Multiple);
+            assert_eq!(opt.deduce(), Deduction::Uncertain);
             if n != 3 {
-                opt.discard(n);
+                opt.clear(n);
             }
         }
-        assert_eq!(opt.characterise(), BitsCharacter::Single(3));
+        assert_eq!(opt.deduce(), Deduction::Certain(3));
     }
 }

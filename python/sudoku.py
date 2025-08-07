@@ -38,28 +38,27 @@ def neighbours(y: int, x: int) -> list[tuple[int, int]]:
 @dataclass
 class State:
     opts: list[list[int]]
-    row_opt_counts: list[list[int]]
-    col_opt_counts: list[list[int]]
-    box_opt_counts: list[list[list[int]]]
+    row_opt_sets: list[list[int]]
+    col_opt_sets: list[list[int]]
+    box_opt_sets: list[list[int]]
     total_opts: int
 
     def clone(self) -> "State":
         return State(
             opts=[[*row] for row in self.opts],
-            row_opt_counts=[[*row] for row in self.row_opt_counts],
-            col_opt_counts=[[*col] for col in self.col_opt_counts],
-            box_opt_counts=[[[*col] for col in row]
-                            for row in self.box_opt_counts],
+            row_opt_sets=[[*row] for row in self.row_opt_sets],
+            col_opt_sets=[[*col] for col in self.col_opt_sets],
+            box_opt_sets=[[*box] for box in self.box_opt_sets],
             total_opts=self.total_opts,
         )
 
     @classmethod
     def default(cls) -> "State":
         return cls(
-            opts=[[2 ** 10 - 2 for _ in range(9)] for _ in range(9)],
-            row_opt_counts=[[9] * 10 for _ in range(9)],
-            col_opt_counts=[[9] * 10 for _ in range(9)],
-            box_opt_counts=[[[9] * 10 for _ in range(3)] for _ in range(3)],
+            opts=[[2 ** 10 - 2] * 9 for _ in range(9)],
+            row_opt_sets=[[2 ** 9 - 1] * 9 for _ in range(9)],
+            col_opt_sets=[[2 ** 9 - 1] * 9 for _ in range(9)],
+            box_opt_sets=[[2 ** 9 - 1] * 9 for _ in range(9)],
             total_opts=9**3,
         )
 
@@ -87,20 +86,32 @@ class State:
             if self.opts[y][x].bit_count() == 1:
                 n1 = self.opts[y][x].bit_length() - 1
                 stack.extend((p, n1)for p in neighbours(y, x))
-            # And reduce its count in the cell's row, col, and box.
-            for opt_counts, group in [
-                (self.col_opt_counts[x], col),
-                (self.row_opt_counts[y], row),
-                (self.box_opt_counts[y//3][x//3], box),
-            ]:
-                opt_counts[n] -= 1
-                if opt_counts[n] > 1:
-                    continue
-                if opt_counts[n] < 1:
-                    return False
-                for y1, x1 in group(y, x):
-                    if self.opts[y1][x1] & 2 ** n:
-                        break
+            # And remove it from the cell's row, col, and box.
+            col_set = self.col_opt_sets[x]
+            col_set[n - 1] &= 2 ** 9 - 1 - 2 ** y
+            if col_set[n - 1].bit_count() == 0:
+                return False
+            if col_set[n - 1].bit_count() == 1:
+                y1 = col_set[n - 1].bit_length() - 1
+                stack.extend((p, n) for p in neighbours(y1, x))
+            # Row set
+            row_set = self.row_opt_sets[y]
+            row_set[n - 1] &= 2 ** 9 - 1 - 2 ** x
+            if row_set[n - 1].bit_count() == 0:
+                return False
+            if row_set[n - 1].bit_count() == 1:
+                x1 = row_set[n - 1].bit_length() - 1
+                stack.extend((p, n) for p in neighbours(y, x1))
+            # Box set
+            box_set = self.box_opt_sets[y//3 * 3 + x//3]
+            i = (y % 3) * 3 + x % 3
+            box_set[n - 1] &= 2 ** 9 - 1 - 2 ** i
+            if box_set[n - 1].bit_count() == 0:
+                return False
+            if box_set[n - 1].bit_count() == 1:
+                i = box_set[n - 1].bit_length() - 1
+                y1, x1 = y // 3 * 3, x // 3 * 3
+                y1, x1 = y1 + i // 3, x1 + i % 3
                 stack.extend((p, n) for p in neighbours(y1, x1))
         return True
 

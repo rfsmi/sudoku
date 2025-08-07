@@ -1,7 +1,8 @@
 mod bits;
-mod grid;
+mod deduction;
+mod group_set;
+mod points;
 mod state;
-mod value_group_options;
 
 use crate::state::State;
 use std::{
