@@ -169,12 +169,12 @@ class State:
         return result
 
 
-puzzles = list(Path("puzzles.txt").read_text().splitlines())
-# puzzles = list(Path("easy.txt").read_text().splitlines())
+this_dir = Path(__file__).parent
+puzzles = list((this_dir / "../puzzles.txt").read_text().splitlines())
 for i, line in enumerate(puzzles):
     init = State.from_string(line)
     start = time.time()
     solution = init.solution()
     duration = time.time() - start
     assert solution.check()
-    print(f"{i:<2}: {duration:.3} secs")
+    print(f"{i:<2}: {duration:.4} secs")
